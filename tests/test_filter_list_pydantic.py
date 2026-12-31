@@ -213,6 +213,42 @@ def test_pydantic_normalize_as_model_is_accepted():
         tnfilter([Other(age=30)], filters=cf, options=co)
 
 
+def test_pydantic_query_result_item_is_accepted_by_entry_filter():
+    # Middleware generates `InterfaceQueryResultItem` from `InterfaceEntry` in the same way.
+    class InterfaceEntry(pydantic.BaseModel):
+        name: str = pydantic.Field(alias="id")
+
+    class InterfaceQueryResultItem(InterfaceEntry):
+        __normalize_as__ = InterfaceEntry
+
+    cf = compile_filters([["id", "=", "eth0"]], model=InterfaceEntry)
+    co = compile_options(order_by=["id"], model=InterfaceEntry)
+    entry = InterfaceEntry(id="eth0")
+    item = InterfaceQueryResultItem(id="eth0")
+    other_item = InterfaceQueryResultItem(id="eth1")
+    assert tnfilter([entry, item, other_item], filters=cf, options=co) == [entry, item]
+    assert match(item, filters=cf) is item
+
+
+def test_pydantic_query_result_item_subclass_is_rejected_by_entry_filter():
+    # The subclass inherits `__normalize_as__`, but it may redefine aliases.
+    class InterfaceEntry(pydantic.BaseModel):
+        name: str = pydantic.Field(alias="id")
+
+    class InterfaceQueryResultItem(InterfaceEntry):
+        __normalize_as__ = InterfaceEntry
+
+    class CustomItem(InterfaceQueryResultItem):
+        name: str = pydantic.Field(alias="other")
+
+    cf = compile_filters([["id", "=", "eth0"]], model=InterfaceEntry)
+    co = compile_options()
+    with pytest.raises(TypeError, match="item of type CustomItem is not the compiled model InterfaceEntry"):
+        tnfilter([CustomItem(other="eth0")], filters=cf, options=co)
+    with pytest.raises(TypeError, match="item of type CustomItem is not the compiled model InterfaceEntry"):
+        match(CustomItem(other="eth0"), filters=cf)
+
+
 def test_pydantic_wrong_model_in_mixed_list_is_rejected():
     # A correct model instance followed by a wrong one: the wrong instance is
     # still caught mid-iteration.

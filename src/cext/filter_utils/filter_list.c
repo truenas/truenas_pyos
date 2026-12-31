@@ -1378,7 +1378,11 @@ eval_filter(PyObject *item, const compiled_filter_t *cf, fl_state_t *state,
  *     (paths were never alias-resolved) -> refuse it.
  *   - model is a class: a pydantic instance must be of exactly that class
  *     (a subclass may redefine aliases, so its paths could misresolve) ->
- *     refuse any other pydantic class.
+ *     refuse any other pydantic class.  The exception is a pair of classes
+ *     that __normalize_as__ links, in either direction.  Middleware has such
+ *     pairs: query_result_item(InterfaceEntry) generates the subclass
+ *     InterfaceQueryResultItem and sets its __normalize_as__ to
+ *     InterfaceEntry.  The generated class does not redefine aliases.
  * Non-model items (dicts, dataclasses, plain objects) are always filterable;
  * `model` only constrains pydantic instances.  `fn` names the caller for the
  * error message.  Returns 1 if the item may be filtered, 0 with an exception
@@ -1416,6 +1420,17 @@ check_item_model(PyObject *item, PyObject *model, Py_ssize_t nfilters,
     /* A different pydantic class (subclasses included) is the footgun we
      * refuse; dicts/dataclasses/other remain filterable as-is. */
     if (fl_type_is_pydantic(Py_TYPE(item), state)) {
+        /* Middleware compiles a filter for InterfaceEntry, but interface.query
+         * returns InterfaceQueryResultItem instances.  Accept them.
+         * Read the class's own dict: a subclass of InterfaceQueryResultItem
+         * inherits __normalize_as__ but may redefine aliases. */
+        norm = PyDict_GetItemWithError(Py_TYPE(item)->tp_dict,
+                                       state->normalize_as_str);
+        if (norm == model)
+            return 1;
+        if (norm == NULL && PyErr_Occurred())
+            return 0;
+
         PyErr_Format(PyExc_TypeError,
             "%s: item of type %.200s is not the compiled model %.200s",
             fn, Py_TYPE(item)->tp_name, ((PyTypeObject *)model)->tp_name);

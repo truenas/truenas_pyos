@@ -282,3 +282,11 @@ filter **must** have been compiled with `model=` (see
 raises `TypeError`. To filter by field **alias** pass `model=` to
 `compile_filters` (which resolves aliases at compile time); pass the same
 `model=` to `compile_options` to resolve `order_by`/`select` aliases.
+
+An item must be an instance of exactly the compiled model. An instance of any
+other pydantic class, subclasses included, raises `TypeError`. The exception is
+a pair of classes that `__normalize_as__` links. Middleware has such pairs. For
+example, it generates `InterfaceQueryResultItem` from `InterfaceEntry` and sets
+`InterfaceQueryResultItem.__normalize_as__ = InterfaceEntry`. A filter compiled
+for either class accepts instances of both. A subclass of
+`InterfaceQueryResultItem` does not inherit this exception.
